@@ -7,14 +7,17 @@ import { checkSchema } from '../ai/schema-check.js';
  * fetch. Input: the lead block and the verified facts only (never the writing job's prompt). Output: an evidence pack
  * (E-ids, source URLs) stored on the lead (leads.research_json, keeping the keys leadDossier() reads) with the URLs the
  * run actually saw (_seen_urls, for the gate in tools.usableResearch), researched_at and the website fingerprint.
- * Reused by the SWOT, brochure and proposal for 30 days or until the website fingerprint changes.
+ * Reused by the SWOT, brochure and proposal for ever (owner, 2026-11-30); only "Refresh research" runs it again.
  */
 export const RESEARCH_MODEL = 'claude-sonnet-5-5';
 export const RESEARCH_TOOLS = [
-  { type: 'web_search_20260209', name: 'web_search', max_uses: 6 },
-  { type: 'web_fetch_20260209', name: 'web_fetch', max_uses: 8 },
+  // Cost cut (owner, 2026-11-30: "where are we losing amount"): research was the largest API cost left; each fetched page
+  // came back whole (75k input tokens on average, up to 285k = $0.69 a run). Now 3 searches, 4 page reads, each page cut
+  // to 6,000 tokens: about $0.05-0.08 a run.
+  { type: 'web_search_20260209', name: 'web_search', max_uses: 3 },
+  { type: 'web_fetch_20260209', name: 'web_fetch', max_uses: 4, max_content_tokens: 6000 },
 ];
-const CACHE_DAYS = 30;
+
 
 // The guide's research system prompt (6.1), word for word, followed by the schema it asks the answer to match.
 export const RESEARCH_SYSTEM = `You research one business for Codeace, a digital agency that sells websites, SEO, AEO, GEO and
@@ -137,7 +140,7 @@ function socialFrom(facts, crm) {
 }
 
 /**
- * The lead's evidence pack: the cached one when it is younger than 30 days and the website fingerprint is unchanged,
+ * The lead's evidence pack: the saved one whenever there is one (kept for ever),
  * else a new research run (saved on the lead). opts: facts / fingerprint (from collectFacts, else the stored ones),
  * crm (the live CRM record), input (company / website / city / industry overrides), force (the "Refresh research"
  * action), preview (never call the API or save: returns the cached pack and the request that would be sent).
@@ -149,7 +152,10 @@ export async function runResearch(leadId, { facts = null, fingerprint, crm = nul
   if (!lead) throw new Error('Lead not found');
   const old = parse(lead.research_json);
   const fp = fingerprint !== undefined ? fingerprint : lead.site_fingerprint;
-  const fresh = old?.researched_at && Date.now() - new Date(old.researched_at).getTime() < CACHE_DAYS * 864e5 && (old.fingerprint || null) === (fp || null);
+  // Reused for ever, whatever the website shows now (owner, 2026-11-30: "reuse research lifelong. no matter if website
+  // changed"; a changing home page re-ran research for every document: 8 extra runs, $1.18 in a month). Only
+  // "Refresh research" in the CRM (force) runs it again.
+  const fresh = !!old?.researched_at;
   const vf = facts || parse(lead.facts_json) || [];
   const request = {
     model: RESEARCH_MODEL, tools: RESEARCH_TOOLS, system: RESEARCH_SYSTEM,

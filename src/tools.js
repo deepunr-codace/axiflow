@@ -433,17 +433,25 @@ export async function buildClaudeJob(doc, s = getSettings(), opts = {}) {
   // Stage 1 (SWOT guide 2026-11-13): the verified facts from the CRM record and the website, collected by code once per
   // job (home, contact, about, up to 3 menu pages, robots.txt, sitemap); its `audit` is the old website check
   const collected = await collectFacts({ website: base.website ? normalizeUrl(base.website) : '' }, { crm }).catch(() => null);
-  // Stages 2 and 3: the research pack (one run per lead, reused 30 days or until the website changes), then the gate
+  // Stages 2 and 3: the research pack (one run per lead, reused for ever; Refresh research runs it again), then the gate
   let research = null, researchNote = '', researchRequest = null;
+  // No SWOT without a website AxiFlow can read (owner, 2026-11-30, cost cut): the gate needs evidence about the website,
+  // so research on such a lead was paid for and the SWOT failed anyway (leads 478-480). No new research run for it: a
+  // usable pack it already has is still used; without one the SWOT fails at once.
+  const siteUnread = (collected?.facts || []).find((f) => f.area === 'website' && f.kind === 'not_checked' && /^The website \S+ could not be read/.test(f.text));
+  const noSite = doc.kind === 'script' && (!base.website || siteUnread);
   if (doc.lead_id) {
     try {
       const { runResearch } = await import('./pipeline/research.js');
-      const rr = await runResearch(doc.lead_id, { facts: collected?.facts || null, fingerprint: collected ? collected.fingerprint : undefined, crm, input: base, preview: !!opts.preview });
+      const rr = await runResearch(doc.lead_id, { facts: collected?.facts || null, fingerprint: collected ? collected.fingerprint : undefined, crm, input: base, preview: !!opts.preview || noSite });
       researchRequest = rr.request;
       const gated = usableResearch(rr.pack, { hasWebsite: !!base.website });
       if (gated) research = { ...gated, _seen_urls: undefined };
       else researchNote = rr.pack ? `${(rr.pack.evidence || []).length} evidence items, ${(rr.pack.evidence || []).filter((e) => (rr.pack._seen_urls || []).includes(normUrl(e.source_url || ''))).length} with a source the research run actually saw (5 needed${base.website ? ', incl. one about the website' : ''})` : 'no research yet';
     } catch (e) { researchNote = `the research could not run: ${e.message}`; }
+  }
+  if (noSite && !research && !opts.preview) {
+    throw new Error(`No usable website: ${base.website ? siteUnread.text.replace(/; nothing on it was checked$/, '') : 'the CRM has no website for this business'}. Add or fix the website in the CRM, then Try again. Nothing was written and no research was paid for.`);
   }
   if (doc.kind === 'script' && !research && !opts.preview) throw new Error(`Research thin, needs a look: ${researchNote}. Nothing was written.`);
   const input = { ...base, notes: [base.notes, dossier && `What the CRM and AxiFlow know about this lead:\n${dossier}`].filter(Boolean).join('\n\n') };

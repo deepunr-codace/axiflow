@@ -548,6 +548,7 @@ api.post('/tools/docs/:id/release', async (req, res) => {
 /** A failed document's reason in plain words for the CRM panel (the technical text goes along as detail). */
 function plainDocError(e) {
   const t = String(e || '');
+  if (/^No usable website/i.test(t)) return t.replace(/ Nothing was written.*$/, '').slice(0, 240);
   if (/^Research thin/i.test(t)) return 'Research thin, needs a look: too little was found with a source to write from. Check the website in the CRM, use Refresh research, then Try again.';
   if (/switched off|only on the live site|cannot write/i.test(t)) return t.slice(0, 200);
   if (/hit your .{0,20}limit|usage limit/i.test(t)) return 'The Claude subscription reached its usage limit. Try again after it resets.';
