@@ -564,6 +564,7 @@ async function renderToolsHome() {
   const OPTS = {
     script: [
       sw('automation.auto_tools.script', auto.script !== false, 'Write for every new CRM lead', 'Pitch point and SWOT note go to the CRM'),
+      sw('automation.auto_approve_swot', s.automation?.auto_approve_swot !== false, 'Approve SWOTs by themselves', 'Off: someone approves each SWOT in the CRM before brochures use it'),
       link('#/settings/business', 'badge', 'Caller and agency', `${s.agency?.sender_name || 'Caller'} from ${s.agency?.name || 'Codeace'}`),
     ],
     brochure: [
@@ -1173,6 +1174,7 @@ async function renderSettings(section) {
   <p class="hint">Options for the three tools. Everything else runs by itself.</p>
   <div class="card" id="t-tools"><h2><span class="mi">bolt</span>When the tools run</h2><div class="form-grid">
     ${inp('automation.auto_tools.script', 'Pitch Script Maker: write a SWOT for every new CRM lead', 'bool')}
+    ${inp('automation.auto_approve_swot', 'Approve SWOTs by themselves (off: approve each one in the CRM)', 'bool')}
     ${inp('automation.auto_tools.brochure', 'Brochure Generator: make the brochure when a lead is interested', 'bool')}
     ${inp('automation.auto_tools.proposal', 'Proposal Generator: make the proposal at the proposal stage', 'bool')}
     ${inp('automation.proposal_needs_ok', 'Proposals wait for my OK before they are sent', 'bool')}</div></div>

@@ -231,7 +231,7 @@ function renderSwot(id, d, c, meta) {
     clearTimeout(saveTimer);
     H.$('#scStatus').textContent = 'Saving…';
     saveTimer = setTimeout(async () => {
-      try { await H.api(`/tools/docs/${id}`, { method: 'PUT', body: { content: read() } }); H.$('#scStatus').textContent = 'Saved'; if (d.approved_at) { d.approved_at = null; d.approved_by = null; H.$('#scApproveBox').innerHTML = approveArea(d); bindApprove(); H.toast('Edited: approve the SWOT again'); } } catch (e) { H.$('#scStatus').textContent = 'Not saved'; H.toast(e.message, true); }
+      try { const r = await H.api(`/tools/docs/${id}`, { method: 'PUT', body: { content: read() } }); H.$('#scStatus').textContent = 'Saved'; if (d.approved_at !== (r?.approved_at ?? null)) { const was = !!d.approved_at; d.approved_at = r?.approved_at ?? null; d.approved_by = r?.approved_by ?? null; H.$('#scApproveBox').innerHTML = approveArea(d); bindApprove(); if (was && !d.approved_at) H.toast('Edited: approve the SWOT again'); } } catch (e) { H.$('#scStatus').textContent = 'Not saved'; H.toast(e.message, true); }
     }, 700);
   };
   f.addEventListener('input', save);

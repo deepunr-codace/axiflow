@@ -37,6 +37,7 @@ export const DEFAULT_SETTINGS = {
     auto_template: { brochure: 0, proposal: 0 }, // template id for automatic documents, 0 = the default (never "Claude designs")
     website_templates: { brochure: {}, proposal: {} }, // template id per website type chosen in the CRM (0/unset = auto_template)
     proposal_needs_ok: true, // an automatic proposal waits on Today until someone presses Send
+    auto_approve_swot: true, // a finished SWOT is approved by itself (tools.autoApproveSwot); off = Approve SWOT in the CRM
     min_score: 25,
     daily_digest: true,
   },

@@ -578,6 +578,7 @@ export async function completeDoc(id, { content, source }) {
   const doc = await getDoc(id);
   const s = getSettings();
   const patch = { content_json: content, source, status: 'ready', error: null, updated_at: nowISO() };
+  if (doc.kind === 'script' && autoApproveSwot(s) && content?.swot) Object.assign(patch, { approved_at: patch.updated_at, approved_by: 'AxiCore (auto)' });
   if (doc.kind !== 'script' && !content?.html) { // HTML-template documents have no design: their content is printed as is
     const tpl = await getTemplate(doc.template_id) || await defaultTemplate(doc.kind);
     const design = doc.kind === 'brochure' ? brochureLayout(tpl, content, s, doc.input.company) : proposalDesign(content, doc.items, s, { preparedFor: doc.input.company });
@@ -738,7 +739,8 @@ export async function saveDoc(id, { design, items, title, content }) {
       // a hand edit keeps the refs of the points it did not change (matched by text) and the to-confirm list
       const old = doc.content || {};
       if (patch.content_json.swot) for (const k of ['swot_check', 'sources']) if (old[k]) patch.content_json[k] = old[k];
-      if (doc.approved_at) { patch.approved_at = null; patch.approved_by = null; } // edited after approval: needs approval again
+      if (autoApproveSwot()) { if (patch.content_json.swot && !doc.approved_at) Object.assign(patch, { approved_at: nowISO(), approved_by: 'AxiCore (auto)' }); }
+      else if (doc.approved_at) { patch.approved_at = null; patch.approved_by = null; } // edited after approval: needs approval again
       if (patch.content_json.swot && (old.swot_refs || old.swot?.to_confirm)) {
         const now = new Set(Object.entries(patch.content_json.swot).filter(([k]) => k !== 'summary').flatMap(([k, v]) => (v || []).map((x) => `${k}\u0000${x}`)));
         patch.content_json.swot_refs = (old.swot_refs || []).filter((r) => now.has(`${r.quadrant}\u0000${r.text}`));
@@ -821,6 +823,12 @@ export function docPdf(d) {
  * "Approve SWOT" (SWOT guide 5.6): a person confirms a finished SWOT of a live CRM lead. Only approved SWOTs feed the
  * brochure and proposal (leadSwot). Errors carry an HTTP status: 404 unknown, 409 not a finished SWOT / already approved.
  */
+/**
+ * "Approve SWOTs by themselves" (owner, 2026-12-03: "always approve swot, add option to enable or disable this in
+ * settings. by default auto approve swots"): a finished SWOT is approved at once (approved_by 'auto'), so brochures and
+ * proposals use it without waiting for a person. Off = the Approve SWOT step in the CRM as before.
+ */
+export const autoApproveSwot = (s = getSettings()) => s.automation?.auto_approve_swot !== false;
 export async function approveSwot(id, by) {
   const d = await getDoc(id);
   const fail = (status, msg) => Object.assign(new Error(msg), { status });
