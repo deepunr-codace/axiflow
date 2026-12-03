@@ -800,9 +800,42 @@ const countOut = async () => (await get(`SELECT COUNT(*) n FROM messages WHERE d
 
 // ------------------------------------------------- tools in the pipeline
 /** Pitch script + designed brochure for a lead (per settings.automation.auto_tools). Never stalls the lead. */
+/*
+ * One document of a kind per lead at a time (found live 2026-12-01..03: one CRM read gave a lead two "interested"
+ * signals at once, the deal / call stage and the call log; the pipeline step and armLead both started a brochure before
+ * either one's row existed, so 5 leads got two identical brochures). A start already running in this server, or a
+ * document of that kind still being written, means the second start is skipped.
+ */
+const toolStarting = new Set();
+async function claimTool(kind, leadId) {
+  const key = `${kind}:${leadId}`;
+  if (toolStarting.has(key)) return null;
+  toolStarting.add(key);
+  if (await get(`SELECT 1 AS one FROM docs WHERE lead_id = :id AND kind = :kind AND status = 'working'`, { id: leadId, kind })) {
+    toolStarting.delete(key);
+    return null;
+  }
+  return () => toolStarting.delete(key);
+}
+
 export async function runLeadTools(leadId, { script = true, brochure = true, force = false } = {}) {
   const at = force ? { script: true, brochure: true } : getSettings().automation.auto_tools || {};
-  if (script && at.script) {
+  const release = { script: null, brochure: null };
+  if (script && at.script) release.script = await claimTool('script', leadId);
+  if (brochure && at.brochure) release.brochure = await claimTool('brochure', leadId);
+  if ((script && at.script && !release.script) || (brochure && at.brochure && !release.brochure)) {
+    await logEvent(leadId, 'tools', 'start', 'ok', `skipped a second start: ${[script && at.script && !release.script ? 'SWOT' : '', brochure && at.brochure && !release.brochure ? 'brochure' : ''].filter(Boolean).join(' and ')} already being written`);
+  }
+  try {
+    await writeLeadTools(leadId, { script: !!release.script, brochure: !!release.brochure });
+  } finally {
+    release.script?.();
+    release.brochure?.();
+  }
+}
+
+async function writeLeadTools(leadId, { script, brochure }) {
+  if (script) {
     try {
       const d = await tools.createDocForLead('script', leadId);
       if (d.status === 'ready') await tools.useScriptForLead(d.id);
@@ -810,7 +843,7 @@ export async function runLeadTools(leadId, { script = true, brochure = true, for
       else await logEvent(leadId, 'tools', 'pitch_script', d.status === 'ready' ? 'ok' : 'error', d.error || `#${d.id} ${d.source}`);
     } catch (e) { await logEvent(leadId, 'tools', 'pitch_script', 'error', e.message); }
   }
-  if (brochure && at.brochure) {
+  if (brochure) {
     try {
       const d = await tools.createDocForLead('brochure', leadId);
       await logEvent(leadId, 'tools', 'brochure', d.status === 'ready' || tools.waitingForClaude(d) ? 'ok' : 'error', d.error || (tools.waitingForClaude(d) ? `#${d.id} sent to Claude Code` : `#${d.id} ${d.source}`));

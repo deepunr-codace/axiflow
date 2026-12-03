@@ -476,5 +476,5 @@ async function afterReady(doc) {
 export const claudeState = (input) => {
   const c = input?.claude;
   if (!c) return null;
-  return { waiting: !!c.waiting, attempts: c.attempts || 1, run_url: c.run_url || null, last_error: c.last_error || null, done: c.done || null };
+  return { waiting: !!c.waiting, attempts: c.attempts || 1, run_url: c.run_url || null, last_error: c.last_error || null, done: c.done || null, engine: c.engine || null, fell_back: c.fell_back || null };
 };

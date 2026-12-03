@@ -1566,6 +1566,10 @@ const LIST = {
 };
 const CRM_STATE = { pending: ['amber', 'Waiting for approval'], approved: ['green', 'Approved'], not_approved: ['red', 'Sent back'] };
 let listTimer = null;
+// Who wrote a document (owner, 2026-12-03: "in mode - mention Claude web or API"): the Claude subscription through
+// GitHub = "Claude web", the paid Anthropic API key = "API"; older documents without an engine stay "Claude".
+const engineName = (c) => (c?.engine === 'github' ? 'Claude web' : c?.engine === 'anthropic' ? 'API' : 'Claude');
+const engineTip = (c) => (c?.fell_back ? ` title="${esc(`Backup: ${c.fell_back}`)}"` : '');
 async function docList(kind, keep = null) {
   clearTimeout(listTimer);
   const L = LIST[kind];
@@ -1597,7 +1601,7 @@ async function docList(kind, keep = null) {
         <td><div class="row dl-lead"><span class="ini">${initials(d.company || d.title)}</span><div><b>${esc(d.company || d.title)}</b><div class="small muted">${esc([d.contact_name && d.contact_name.trim().toLowerCase() !== String(d.company || '').trim().toLowerCase() ? d.contact_name : '', d.city].filter(Boolean).join(' · '))}</div></div></div></td>
         <td>${esc([kind === 'script' ? '' : d.template_name, d.detail].filter(Boolean).join(' · ')) || '<span class="muted">-</span>'}</td>
         ${kind === 'proposal' ? `<td class="num">${d.total ? money(d.total) : '-'}</td>` : ''}
-        <td>${d.claude?.waiting ? `<span class="tag claude">Writing with Claude${d.claude.attempts > 1 ? ` (try ${d.claude.attempts})` : ''}</span>${d.claude.run_url ? ` <a class="small" href="${esc(d.claude.run_url)}" target="_blank" rel="noopener">run</a>` : ''}` : d.status === 'ready' ? (d.made === 'auto' ? 'Automatic' : d.made === 'hand' ? 'By hand' : '<span class="muted">-</span>') + (d.claude?.done ? ' <span class="tag claude">Claude</span>' : '') : docTag(d)}</td>
+        <td>${d.claude?.waiting ? `<span class="tag claude"${engineTip(d.claude)}>Writing with ${engineName(d.claude)}${d.claude.attempts > 1 ? ` (try ${d.claude.attempts})` : ''}</span>${d.claude.run_url ? ` <a class="small" href="${esc(d.claude.run_url)}" target="_blank" rel="noopener">run</a>` : ''}` : d.status === 'ready' ? (d.made === 'auto' ? 'Automatic' : d.made === 'hand' ? 'By hand' : '<span class="muted">-</span>') + (d.claude?.done ? ` <span class="tag claude"${engineTip(d.claude)}>${engineName(d.claude)}</span>` : '') : docTag(d)}</td>
         <td>${crm(d)}</td>
         <td class="small muted">${fmtDate(d.updated_at)}</td>
         <td class="dl-act">${d.status === 'ready' ? `<a class="btn sm ghost icon-only" href="/pdf/doc/${d.token}.pdf" target="_blank" title="Open the PDF" aria-label="Open the PDF"><span class="mi">picture_as_pdf</span></a>` : ''}<a class="btn sm" href="#/${kind}/${d.id}">Open</a></td>
