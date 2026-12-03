@@ -412,7 +412,9 @@ api.get('/axicore/company/:id/docs', async (req, res) => {
   let pack = null; try { pack = typeof rrow?.research_json === 'string' ? JSON.parse(rrow.research_json) : rrow?.research_json; } catch { /* old row */ }
   const { researchSummary } = await import('../pipeline/research.js');
   const research = researchSummary(pack?.researched_at ? pack : null, pack?.researched_at ? tools.usableResearch(pack, { hasWebsite: !!rrow?.website }) : null);
-  res.json({ lead: { id: lead.id, company: lead.company, brochure_state: lead.crm_brochure_state, proposal_state: lead.crm_proposal_state, research, researching: researchRunning.has(lead.id), can_propose: canApprove },
+  const { websiteTypeFor } = await import('../website-type.js');
+  const pkg = await websiteTypeFor(await get(`SELECT * FROM leads WHERE id = :id`, { id: lead.id }));
+  res.json({ lead: { id: lead.id, company: lead.company, brochure_state: lead.crm_brochure_state, proposal_state: lead.crm_proposal_state, research, researching: researchRunning.has(lead.id), can_propose: canApprove, can_make_brochure: canApprove, package: pkg },
     docs: docs.map((d) => ({ ...d, pdf: d.status === 'ready' ? `/pdf/doc/${d.token}.pdf` : null, token: undefined,
       error: d.status === 'error' ? plainDocError(d.error) : null, detail: d.status === 'error' ? String(d.error || '').slice(0, 300) : null, can_retry: d.status === 'error',
       content_json: undefined, input_json: undefined, progress: d.status === 'working' ? docProgress(d, expected) : null,
@@ -518,6 +520,38 @@ api.post('/axicore/company/:id/proposal', async (req, res) => {
     } catch (e) { await logEvent(lead.id, 'tools', 'proposal', 'error', e.message).catch(() => {}); }
     finally { proposalStarting.delete(lead.id); }
   }, 'crm-proposal');
+  res.status(202).json({ ok: true, status: 'started' });
+});
+// "Make brochure" on a CRM lead (owner, 2026-12-03: "do we have an option to generate brochure without intrested
+// selecting? can we add a button inside each lead"): starts the brochure whatever the call stage is. Body
+// { package?, deal_id? }: a brochure needs the website package (the offer comes from it), so the CRM asks for it when the
+// lead has none and sends it here. Runs in the background; the panel shows the row and its progress. AxiCore roles only.
+const brochureStarting = new Set();
+api.post('/axicore/company/:id/brochure', async (req, res) => {
+  const companyId = Number(req.params.id);
+  const lead = await get(`SELECT * FROM leads WHERE external_id = :ext AND crm_removed_at IS NULL`, { ext: `atomic:co:${companyId}` });
+  if (!lead) return res.status(404).json({ error: 'This company is not in AxiCore yet' });
+  if (brochureStarting.has(lead.id) || await get(`SELECT 1 FROM docs WHERE lead_id = :id AND kind = 'brochure' AND status = 'working'`, { id: lead.id })) {
+    return res.status(409).json({ error: 'A brochure is already being made for this company' });
+  }
+  const by = req.user?.email || req.user?.name || 'AxiFlow admin';
+  const { package: pkg, deal_id } = req.body || {};
+  if (pkg != null && pkg !== '') {
+    if (!isWebsiteType(pkg)) return res.status(400).json({ error: 'Unknown website package' });
+    await rememberWebsiteType({ dealId: deal_id, companyId, type: pkg, by });
+  }
+  const { websiteTypeFor } = await import('../website-type.js');
+  if (!(await websiteTypeFor(await get(`SELECT * FROM leads WHERE id = :id`, { id: lead.id })))) {
+    return res.status(409).json({ error: 'Pick the website package first', need_package: true });
+  }
+  brochureStarting.add(lead.id);
+  background(async () => {
+    try {
+      await logEvent(lead.id, 'tools', 'brochure', 'ok', `requested in the CRM by ${by}`);
+      await engine.runLeadTools(lead.id, { script: false, force: true });
+    } catch (e) { await logEvent(lead.id, 'tools', 'brochure', 'error', e.message).catch(() => {}); }
+    finally { brochureStarting.delete(lead.id); }
+  }, 'crm-brochure');
   res.status(202).json({ ok: true, status: 'started' });
 });
 // Delete in the CRM's brochure list (owner, 2026-11-13): the row and its PDF, written with AxiCore's server key because
